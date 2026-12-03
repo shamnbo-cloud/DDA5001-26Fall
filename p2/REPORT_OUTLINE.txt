@@ -1,0 +1,73 @@
+P2 报告取证与写作提纲（待实际实验完成后填写）
+==========================================
+
+这不是完成的报告。不要在运行前填写成绩或编造案例。
+建议将正文两页分配为：第 1 页放问题 1–2，第 2 页放问题 3–4、困难与分工。
+过长的回答摘录和补充表格放入参考文献/附录，共不超过额外两页。
+
+标题、组员姓名与学号：[填写]
+
+1. Training rollout vs. teacher solution
+数据：booking-run/data/math-panel.jsonl、booking-run/opd/rollouts.jsonl
+查看：python3 inspect_trajectory.py training
+指定：python3 inspect_trajectory.py training TRAINING_ID
+
+需填写：
+- 训练题 ID、题意和参考答案。
+- 教师解答与学生 rollout 具体从哪一步出现差异，引用少量真实文本。
+- 学生的推理方法/错误/终止情况，与教师解答有何差别。
+- 说明 OPD 教师评分使用学生生成序列的前缀。
+
+2. Benchmark performance and teacher recovery
+数据：booking-run/scores/summary.csv（分数为 0–1，报告百分比时乘 100）
+
+表格列：Benchmark | Checkpoint | pass@1 (%) | pass@2 (%) | pass@4 (%)
+表格行：MATH-500、IFEval 各列 original、sft、opd、teacher，共 8 行。
+
+另算 MATH-500 pass@1：
+- SFT 提升：[100 × (SFT - Original)] 个百分点。
+- OPD 提升：[100 × (OPD - Original)] 个百分点。
+- SFT 距教师：[100 × (Teacher - SFT)] 个百分点。
+- OPD 距教师：[100 × (Teacher - OPD)] 个百分点。
+- 谁更接近教师；若相等如实说明。
+
+3. Math differences by difficulty
+数据：analysis.json 中 math_by_level。
+表格列：Level | 题数 | Original/Teacher/SFT/OPD pass@1 (%) |
+        SFT wins | OPD wins | Ties
+表格行：Level 1–5。
+
+讨论：各难度 SFT–OPD 差距、胜负/平局，避免只根据总分下结论。
+从实际评分文件选择总共 1–2 道题；优先考虑能说明不同解法或失败原因的例子，
+不要求例子一定表现为提升。ID 可从 JSONL 的 id 字段查找。
+
+查看：python3 inspect_trajectory.py math QUESTION_ID --draw 0
+可将 draw 换为 0、1、2、3；每道题比较三个模型时必须使用同一个 draw。
+逐例填写：ID、level、draw、三个模型的具体推理/计算/格式差异和评分结果。
+level 可查 booking-run/scores/original-math.jsonl 的对应记录。
+
+4. Instruction-following trade-off
+数据：analysis.json 中 ifeval_transitions。
+表格列：Adapter | Retained | Lost | Gained | Still failing
+行：SFT、OPD。每行四类合计应为 541。
+
+讨论：IFEval 相对原始模型的变化，是否与数学成绩提升伴随出现。
+注意 transitions 是 prompt 的 pass@4 转移，不是单个 draw 的 pass/fail。
+
+查看：python3 inspect_trajectory.py ifeval PROMPT_ID --draw 0
+填写：prompt ID、draw、具体约束、instruction_ids / instruction_pass、
+相关回答文本，以及该约束在原始学生与 adapter 之间是否保留或丢失。
+单个 draw 的案例只能用于解释具体行为，不能代替整个 prompt 的 pass@4 统计。
+
+5. 简短补充
+- 遇到的困难及如何解决；按实际情况写，不能预填虚构问题。
+- 每位组员的具体贡献；两人均需能解释代码和报告。
+- 限制：本实验的 SFT/OPD 在数据来源、loss、训练预算上均有差异；
+  不把一次运行中的相关变化解释为唯一因素导致的因果关系。
+
+最终核对
+- 四个分析问题均有回答，所有案例有 ID 和需要的 level/draw。
+- 分数的百分比与增益的百分点分清，表格与真实结果一致。
+- 所有测试通过，正文页数和附录页数合规。
+- report.pdf 与 analysis.json 位于最终 ZIP 顶层。
+- 不包含模型权重/LoRA adapters；adapters 已单独备份。
