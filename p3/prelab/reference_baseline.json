@@ -1,0 +1,61 @@
+{
+  "status": "REFERENCE ONLY: no GRPO run yet",
+  "paired_inference_seed": 42,
+  "draws_per_question": 8,
+  "benchmarks": {
+    "math500": {
+      "questions": 500,
+      "paired_original": {
+        "pass@1": 0.8715,
+        "pass@4": 0.9193714285714285,
+        "pass@8": 0.934
+      },
+      "original_k8_cost": {
+        "tokens": 5116534,
+        "generation_seconds": 1943.7798809009837,
+        "questions": 500
+      },
+      "five_run_summary": {
+        "pass@1": {
+          "mean": 0.87395,
+          "sample_sd": 0.002521160447095734
+        },
+        "pass@4": {
+          "mean": 0.9231542857142857,
+          "sample_sd": 0.0035698625137877294
+        },
+        "pass@8": {
+          "mean": 0.9376,
+          "sample_sd": 0.004098780306383784
+        }
+      }
+    },
+    "aime": {
+      "questions": 90,
+      "paired_original": {
+        "pass@1": 0.29444444444444445,
+        "pass@4": 0.4111111111111111,
+        "pass@8": 0.45555555555555555
+      },
+      "original_k8_cost": {
+        "tokens": 2537497,
+        "generation_seconds": 1554.7792665959278,
+        "questions": 90
+      },
+      "five_run_summary": {
+        "pass@1": {
+          "mean": 0.305,
+          "sample_sd": 0.007517982557069085
+        },
+        "pass@4": {
+          "mean": 0.4135873015873016,
+          "sample_sd": 0.008481747182825534
+        },
+        "pass@8": {
+          "mean": 0.4577777777777778,
+          "sample_sd": 0.009296222517045297
+        }
+      }
+    }
+  }
+}
