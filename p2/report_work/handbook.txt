@@ -1,0 +1,284 @@
+The Chinese University of Hong Kong, Shenzhen
+School of Data Science
+DDA5001 Final Project — Large Language Models
+Part II - LLM Post-Training
+Due: 23:59, Dec 11.
+This project guides you through the process of pre-training, post-training, and reasoning of large
+language models (LLMs).
+Contents
+1
+Introduction
+2
+2
+Preliminaries
+2
+2.1
+Teacher, Student, and LoRA
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2
+2.2
+(Off-Policy) SFT vs. On-Policy Distillation
+. . . . . . . . . . . . . . . . . . . . . . .
+2
+3
+Part II: LLM Post-Training
+3
+3.1
+Dataset
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+3.2
+Code structure
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+3
+3.3
+Tasks
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+4
+3.3.1
+Train and evaluate both adapters . . . . . . . . . . . . . . . . . . . . . . . . .
+4
+3.3.2
+Evaluation
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+4
+3.3.3
+Complete the TODO blocks and analyze your results . . . . . . . . . . . . . . .
+4
+3.4
+Submission
+. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+6
+1
+
+1
+Introduction
+In Part I, you pretrained a small GPT from scratch on next-token prediction. While pre-training
+builds general language fluency, post-training adapts a pretrained model to targeted skills such as
+math reasoning. In Part II, we study a special post-training approach called knowledge distillation,
+where a stronger teacher supervises a smaller student. You will adapt a pretrained student using off-
+policy supervised fine-tuning (SFT) and on-policy distillation (OPD), and compare four checkpoints:
+the original student, the SFT student, the OPD student, and the teacher.
+2
+Preliminaries
+2.1
+Teacher, Student, and LoRA
+We use Qwen3-4B-Instruct-2507 as the teacher and Qwen3-1.7B as the student.
+To keep
+training fast on one GPU, both models’ original weights stay frozen; each run attaches a fresh
+low-rank adapter (LoRA)—a small set of added trainable weights—to the student and updates
+only LoRA; see our PCA section for LoRA details.
+2.2
+(Off-Policy) SFT vs. On-Policy Distillation
+Recall from Part I that an auto-regressive LLM predicts the next token yt given an input prompt
+x and previous response tokens y1:t−1. Here x is a math question used as context, and both losses
+below are computed only on response tokens t = 1, . . . , T.
+• Supervised fine-tuning (SFT). The student trains on a fixed solution y = (y1, . . . , yT )
+written in advance by the teacher (like studying an answer key). Given (x, y1:t−1), the student
+predicts the teacher’s next token yt via cross-entropy (the same MLE loss as Part I):
+LSFT = 1
+T
+T
+∑︂
+t=1
+−log pθ(yt | x, y1:t−1).
+(1)
+This is off-policy because the training text comes from the teacher, not from the student. At
+test time, if the student takes a slightly different reasoning step, it may face partial solutions
+it never practiced during SFT.
+• On-policy distillation (OPD). During training, the student first writes its own response
+y = (y1, . . . , yT ) to x, and we pass that student-written response into both the student and
+the frozen teacher. At each prefix (x, y1:t−1), the teacher scores the next-token candidates;
+to save memory, we keep the teacher’s top 128 tokens Kt and normalize both models’ logits
+over Kt into distributions qt (teacher) and pt (student). The student minimizes the forward
+KL divergence:
+LOPD = 1
+T
+T
+∑︂
+t=1
+∑︂
+v∈Kt
+qt(v)
+(︁
+log qt(v) −log pt(v)
+)︁
+.
+(2)
+This is on-policy because the student learns directly from the teacher’s next-token probabili-
+ties on the student’s own reasoning steps, rather than only copying a fixed teacher solution.
+Note: The LoRA adapters’ main idea has been covered in the PCA section, while the formulation
+of SFT and OPD will be covered in detail in our project tutorial and in our latter lectures.
+2
+
+3
+Part II: LLM Post-Training
+We consider LLM post-training methods in this part II. You will run the supplied SFT and OPD
+distillation workflow once (using the default settings), complete two analysis TODO blocks, and
+compare the two methods across math performance and instruction following. We use a compact
+160-question training panel and LoRA adapters to keep all training and evaluation runs manageable
+on a single GPU.
+3.1
+Dataset
+Both runs use the same 160 questions from the MATH training split.1 We generated the teacher
+solutions in advance, filtered out incomplete or overlong responses, and verified each final answer
+against the reference. Each entry in data/math-panel.jsonl stores the question, the full teacher
+solution, and the reference answer. SFT trains on these stored solutions; OPD generates a fresh
+student response to each question during training.
+The following is a quick example from the training panel (worked response shortened):
+Question. Evaluate log2(42).
+Reference answer. 4.
+Teacher response. Since 42 = 16 = 24, we have log2(42) = 4 .
+3.2
+Code structure
+Code and data: https://github.com/CUHKSZ-Course/DDA5001-26Fall (under p2/).
+The repository’s p2 folder contains the following main files:
+README.md
+# project setup and quick start
+AGENTS.md
+# contract for coding-agent assistance
+run.sh
+# end-to-end training, evaluation, and summary launcher
+schema sft.py
+# supplied SFT trainer (TRL + LoRA)
+schema opd.py
+# supplied OPD trainer (TRL + LoRA)
+evaluate.py
+# four-draw MATH-500 and IFEval evaluator
+analysis exercises.py
+# two TODOs for your report analysis
+check analysis.py
+# local unit checks for your two TODOs
+analyze results.py
+# align score files and run your analysis
+inspect trajectory.py
+# view matched training, MATH-500, or IFEval responses
+export analysis.py
+# lightweight submission archive
+data/
+# training panel and original/teacher reference scores
+Run the commands below from the project folder (~/work/project2 on a classroom workstation,
+where the environments, models, and benchmark assets are pre-installed). To set up your own
+Linux GPU machine instead, follow Option B in README.md.
+1https://github.com/hendrycks/math
+3
+
+3.3
+Tasks
+3.3.1
+Train and evaluate both adapters
+From the project folder, run SFT and OPD once each and evaluate both trained adapters:
+bash run.sh
+The launcher saves all outputs under booking-run/, including training summaries, OPD roll-
+outs (opd/rollouts.jsonl), trained adapters, and score files for all four checkpoints (copying the
+provided original and teacher reference scores into booking-run/scores/).
+See README.md for
+expected runtime and hardware notes.
+3.3.2
+Evaluation
+Reference scores for the original student and frozen teacher are provided. Both trained adapters
+are evaluated on all 500 MATH-500 questions2 and all 541 IFEval prompts,3 generating four in-
+dependent sampled responses (draws 0–3) per prompt. On MATH-500, we grade the final boxed
+answer. IFEval tests verifiable formatting and content constraints (e.g., word limits or forbidden
+characters); under strict prompt-level grading, a response passes only if it satisfies every instruction
+in the prompt.
+The launcher automatically grades every draw and writes unbiased pass@1, pass@2, and pass@4
+for all four checkpoints to booking-run/scores/summary.csv.
+With four draws and c correct
+responses, a prompt contributes
+1 −
+(︁4−c
+k
+)︁
+(︁4
+k
+)︁
+(3)
+to pass@k (zero numerator when 4 −c < k), averaged over all prompts. For example, c = 2 gives
+1/2, 5/6, and 1 for pass@1, pass@2, and pass@4, respectively.
+3.3.3
+Complete the TODO blocks and analyze your results
+Complete the two guided TODO blocks in analysis exercises.py. Run the local checks before and
+after completing them; unfinished TODOs are expected to fail:
+python3 check_analysis.py
+What to complete. Follow the docstrings and comments inside analysis exercises.py:
+1. math by level: group MATH-500 questions by difficulty level (1–5), compute per-level ques-
+tion counts and pass at 1 for all four checkpoints, and count sft wins, opd wins, and ties
+(a win means more correct draws on the same question).
+2https://huggingface.co/datasets/HuggingFaceH4/MATH-500
+3https://huggingface.co/datasets/google/IFEval
+4
+
+2. ifeval transitions:
+compare each adapter against the original student at the pass@4
+threshold (a prompt passes if at least one of its four draws passes), counting retained,
+lost, gained, and still failing once per prompt.
+Keep the supplied function signatures and output keys unchanged. We encourage you to use a
+coding agent to help you. After editing a TODO, rerun python3 check analysis.py and fix
+failures without changing the tests. You may also write your own plotting or inspection scripts.
+Once the checks pass, run the paired analysis and trajectory viewers on your run outputs:
+python3 analyze_results.py booking-run/scores > analysis.json
+python3 inspect_trajectory.py training
+python3 inspect_trajectory.py math QUESTION_ID --draw 0
+python3 inspect_trajectory.py ifeval PROMPT_ID --draw 0
+Here QUESTION ID and PROMPT ID are "id" values from booking-run/scores/*.jsonl, and --draw
+takes 0, 1, 2, or 3; you may also pass a training ID after training. Use these outputs (together
+with summary.csv in booking-run/scores/) to answer four questions in your report:
+1. Training rollout vs. teacher solution. Pick one training question from booking-run/
+(opd/rollouts.jsonl) and compare the saved OPD student rollout against the offline teacher
+solution (data/math-panel.jsonl). Report the question ID, identify where the two solutions
+diverge, and state which sequence’s prefixes the teacher scores during OPD.
+2. Teacher recovery.
+Report pass@1, pass@2, and pass@4 from summary.csv for all four
+checkpoints (original student, SFT, OPD, and teacher) on both benchmarks. Using MATH-
+500 pass@1, compute each adapter’s gain over the original student and remaining gap to the
+teacher in percentage points, and state which adapter comes closer to the teacher.
+3. Math differences by difficulty. Report your math by level metrics across Levels 1–5
+and discuss how the SFT–OPD gap varies with difficulty. Choose one or two MATH-500
+questions in total (not per level) and compare the original, SFT, and OPD responses at the
+same draw index (e.g., --draw 0); report each question’s ID, level, and draw index, and
+explain a concrete difference in method, calculation, or answer format.
+4. Instruction-following trade-off. Report ifeval transitions for SFT and OPD, discuss
+how changes on IFEval relate to gains on MATH-500, and inspect one IFEval prompt at a
+single draw index (using inspect trajectory.py ifeval) to identify a specific constraint
+from instruction ids / instruction pass that was retained or lost. Report the prompt
+ID and draw index.
+Because the two runs differ in whose response is trained on, the loss function, and the training
+budget, ground your conclusions in what your run supports. Ties and regressions are valid findings.
+5
+
+3.4
+Submission
+Upload one ZIP archive (part2-analysis.zip, once per group) to the Part II assignment on
+Blackboard containing both your PDF report and your code/results:
+1. PDF report requirements. Prepare a report PDF (e.g., report.pdf) with at most two
+pages of main content, plus at most two additional pages in total for references and an
+appendix. Include:
+• Clear answers and supporting evidence for all four analysis questions in Section 3.3.3
+(1. training rollout vs. teacher solution; 2. benchmark table and teacher recovery; 3.
+by-level MATH-500 table/analysis with 1–2 compared MATH-500 questions; 4. IFEval
+transitions, math trade-off, and 1 inspected IFEval constraint).
+• A brief note on difficulties encountered and each group member’s contribution.
+2. Single ZIP structure. Complete the two TODOs in analysis exercises.py and generate
+analysis.json, then package your workstation outputs with:
+python3 export_analysis.py
+This creates part2-analysis.zip. Add your report PDF (report.pdf), analysis.json,
+and any custom plotting or inspection scripts to the top level of that archive (either update
+part2-analysis.zip directly, or unzip, place those files alongside analysis exercises.py,
+and re-zip) so the submitted ZIP has this layout:
+• report.pdf — your PDF report described in item 1;
+• analysis.json — output of analyze results.py;
+• analysis exercises.py, any custom scripts you wrote, and the supplied helpers;
+• booking-run/ — training summaries, OPD rollouts, timing logs, and score files (in-
+cluded automatically by export analysis.py).
+Do not include model weights or LoRA adapters in the uploaded ZIP; keep a
+separate local backup of your adapters for possible spot checks. (If preferred, you may copy
+part2-analysis.zip to your own computer to finish the analysis and report before adding
+report.pdf and analysis.json.)
+3. Group policy. Part II uses the same group as Part I; submit once per group. If your
+group has two members, both must contribute and be able to explain the completed code and
+reported findings.
+There is no single target score or ranking, i.e., no standard correct answer; report and explain
+your own results. Your code must still pass the supplied checks.
+Part II is worth 40 of the 100 points for the whole project.
+6

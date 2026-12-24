@@ -1,0 +1,121 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=0.65in]{geometry}
+\usepackage{booktabs,amsmath,array}
+\usepackage{xeCJK}
+\setCJKmainfont{Songti SC}
+\setCJKmonofont{Songti SC}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\newcommand{\sect}[1]{\vspace{4pt}{\large\bfseries #1}\par\vspace{2pt}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\begin{document}
+\begin{center}
+{\Large\bfseries Off-Policy and On-Policy Knowledge Distillation}\\[3pt]
+DDA5001 Final Project, Part II\\[3pt]
+王燕珊 (226040374) \quad 方茜 (226040370)
+\end{center}
+\vspace{-8pt}
+\sect{1. Setup and training trajectory}
+We compare the original Qwen3-1.7B student, two independently trained LoRA adapters (SFT and OPD), and the frozen Qwen3-4B-Instruct-2507 teacher. Both adapters use the same 160 MATH training questions (matching panel hashes), LoRA rank 16 and scaling 32 on attention projections, learning rate $10^{-5}$, and seed 42. SFT minimizes completion-only cross-entropy on offline teacher solutions; OPD minimizes forward KL on teacher-top-128 token distributions, normalized over that support, at student-generated prefixes [1]. SFT uses 64 updates with effective batch 8 (3.2 epochs); OPD uses 160 updates with batch 1 (one rollout per question). Recorded training times are 75.49 s and 3151.86 s; peak allocated CUDA memory is 9.08 and 21.83 GiB, respectively [2]. These are unequal training budgets.
+
+\textbf{Training example.} For panel question ID\\
+{\footnotesize\code{ff70f3ea5742efdcf95582e1263288256e6aeef9e8be463861f8d5cfac2a0fdb}},\\
+find the remainder of $8\cdot10^{18}+1^{18}$ modulo 9 (reference: 0). Saved student rollout 1 has 381 response tokens and finish status \code{stopped}. Both teacher and student correctly use $10\equiv1\pmod9$, giving $8+1\equiv0\pmod9$. Their exposition first differs after restating the problem: the teacher starts with ``Step 1: Simplify'' $1^{18}$, whereas the student starts with ``Step 1: Use modular arithmetic properties'' and adds the uninformative identity $a\bmod9=(a\bmod9)$. The student then computes $1^{18}$ separately and reaches the same boxed answer. This illustrates a different prefix trajectory, not a reasoning improvement. During OPD, the teacher scores next-token alternatives conditioned on the \emph{student rollout's} prefixes, not the offline teacher solution's prefixes [2].
+
+\sect{2. Benchmark performance and teacher recovery}
+Each checkpoint has four sampled draws for every MATH-500 question ($N=500$) and IFEval prompt ($N=541$). Matched files share prompts, seeds, sampling settings and budgets: temperature 0.7, top-$p$ 0.8, top-$k$ 20; completion caps are 4096 and 3072 tokens, respectively. MATH grades the final boxed answer; IFEval requires all constraints to pass. With $c$ successful draws, pass@$k$ averages $1-\binom{4-c}{k}/\binom4k$ across prompts. Thus pass@1 averages all draws, while pass@4 means at least one success [1,3].
+
+\begin{center}
+\begin{tabular}{llrrr}\toprule
+Benchmark & Checkpoint & pass@1 (\%) & pass@2 (\%) & pass@4 (\%)\\\midrule
+MATH-500 & Original &71.45&79.37&86.00\\
+& SFT &74.40&82.17&88.20\\
+& OPD &76.50&83.33&88.20\\
+& Teacher &87.50&90.60&92.60\\\midrule
+IFEval & Original &69.59&74.61&77.63\\
+& SFT &67.98&73.66&78.00\\
+& OPD &67.93&74.09&77.82\\
+& Teacher &83.36&85.92&87.62\\\bottomrule
+\end{tabular}
+\end{center}
+\vspace{-6pt}
+\textbf{Recovery.} On MATH-500 pass@1, SFT gains $74.40-71.45=2.95$ percentage points (pp), leaving a $87.50-74.40=13.10$ pp teacher gap. OPD gains $76.50-71.45=5.05$ pp, leaving an $11.00$ pp gap. OPD is 2.10 pp closer to the teacher and recovers 31.46\% of the original 16.05 pp gap, compared with 18.38\% for SFT. OPD also leads SFT on pass@2 by 1.17 pp, but both reach 88.20\% on pass@4. Higher single-draw accuracy therefore does not imply greater four-draw coverage in this run.
+
+\newpage
+\sect{3. Math differences by difficulty}
+Table entries are pass@1 percentages; wins compare the adapters' total correct draws on the \emph{same question}, with equal totals counted as ties [3].
+\begin{center}\small
+\begin{tabular}{crrrrrrrr}\toprule
+Level & $N$ & Original & Teacher & SFT & OPD & SFT wins & OPD wins & Ties\\\midrule
+1&43&94.77&97.67&94.77&95.93&2&2&39\\
+2&90&84.17&97.22&87.50&91.94&3&11&76\\
+3&105&82.14&92.86&83.33&85.48&13&16&76\\
+4&128&71.48&89.26&76.37&77.93&13&19&96\\
+5&134&47.01&71.83&50.19&51.49&26&37&71\\\bottomrule
+\end{tabular}\end{center}
+\vspace{-6pt}
+OPD exceeds SFT at all five levels, by 1.16, 4.44, 2.14, 1.56 and 1.31 pp. The largest gap is at Level 2, so its advantage does not increase monotonically with difficulty. Level 5 remains difficult for both: OPD is 20.34 pp below the teacher. Across all 500 questions, SFT wins 57, OPD wins 85 and 358 tie; even at Level 1, slightly higher OPD accuracy coexists with equal win counts (2 vs.\ 2), because win counts ignore the size of each difference.
+
+\textbf{Case A: \code{test/number_theory/737.json}, Level 5, draw 0.} The task applies the proper-divisor sum twice to 284; the answer is 284. Original receives a pass but invents non-divisors (including 7 and 37) and incorrectly states their sum is 284. SFT correctly obtains $284=2^2\cdot71$ and the first sum 220, but drops 110 when summing the proper divisors of 220, yielding boxed 174 (fail). OPD includes 110 and correctly obtains boxed 284 (pass). This is a concrete summation difference; the original's passing final answer does not certify sound reasoning.
+
+\textbf{Case B: \code{test/number_theory/516.json}, Level 4, draw 0.} For $10101001110_2$, original and SFT obtain the correct boxed $2516_8$ (pass). Original initially miscounts the digits but recovers the correct grouping. SFT directly pads to $010\;101\;001\;110$. OPD repeatedly attempts to regroup, finally uses $101\;010\;110\;101$ and answers boxed $5265_8$ (fail). This regression shows that a higher aggregate OPD score does not eliminate local representation errors [4].
+
+\sect{4. Instruction-following trade-off}
+\begin{center}
+\begin{tabular}{lrrrr}\toprule
+Adapter & Retained & Lost & Gained & Still failing\\\midrule
+SFT &409&11&13&108\\
+OPD &403&17&18&103\\\bottomrule
+\end{tabular}\end{center}
+\vspace{-6pt}
+Each row partitions 541 prompts at pass@4. Original passes 420; SFT passes $409+13=422$ and OPD passes $403+18=421$. Thus coverage rises by 0.37 and 0.18 pp, even though pass@1 falls by 1.62 and 1.66 pp. Alongside better math, the adapters are less reliable on a single IFEval draw; OPD also loses more originally solvable prompts than SFT (17 vs.\ 11), offset by more gains. The evidence supports a single-draw instruction-following trade-off, not an across-the-board loss of four-draw coverage.
+
+\textbf{Prompt 1262, draw 0.} Explain axle weight and road damage, with a title in \code{<< >>} and fewer than five sentences. Instruction IDs are \code{detectable_format:title} and \code{length_constraints:number_sentences}. Original and SFT each produce four body sentences and receive [true, true]. OPD retains the title but adds a fifth sentence beginning ``Thus, managing axle weight'', receiving [true, false]. This draw loses the sentence constraint. However, OPD passes draws 1--3, so the \emph{prompt} is retained at pass@4; the example must not be counted as a lost prompt [4].
+
+\textbf{Difficulties, contributions and limits.} The workflow was interrupted and subsequently continued; the archived recovery marker occurs after adapter training. Both members jointly completed all stages: implementing the analysis code, training and evaluation, result analysis, and report writing. Seven of 160 OPD rollouts (4.38\%) reached the 3,072-token generation cap without emitting a stop token; these truncated responses were retained for training. This is generation-length truncation, not evidence of interrupted training. A single seed, a small training panel, unequal budgets and different objectives prevent attributing OPD's gains solely to student-generated prefixes.
+
+\newpage
+\sect{Appendix: evidence and reproducibility}
+\textbf{A. Source map.} All scores and excerpts come from the supplied local archive; no new training or external benchmark numbers were used.
+\begin{enumerate}
+\setlength{\itemsep}{2pt}
+\item DDA5001 Part II Project Handbook, Sections 2.2, 3.3 and 3.4: objective definitions, evaluation protocol, analysis questions and page limits. Implementation settings are cross-checked against the supplied \code{schema_sft.py}, \code{schema_opd.py}, \code{evaluate.py} and \code{run.sh}.
+\item \code{booking-run/sft/summary.json}, \code{booking-run/opd/summary.json},\\
+\code{booking-run/data/math-panel.jsonl}, \code{booking-run/opd/rollouts.jsonl}, and \code{booking-run/timing.tsv}: actual training settings, trajectory and timing evidence.
+\item \code{booking-run/scores/summary.csv} and the eight per-draw score files: benchmark table and recomputed difficulty/transition results in \code{analysis.json}. Original/teacher scores are supplied reference results; SFT/OPD scores are from the archived run.
+\item \code{booking-run/scores/original-math.jsonl}, \code{sft-math.jsonl}, \code{opd-math.jsonl} and the corresponding IFEval files: matched response cases below.
+\end{enumerate}
+
+\textbf{B. Short response excerpts (verbatim mathematical content).}
+
+\textit{Training question, rollout 1.} The teacher's heading ``Step 1: Simplify'' $1^{18}$ precedes ``Step 2: Use modular arithmetic''. The student's first heading is ``Step 1: Use modular arithmetic properties'', followed by $a\bmod9=(a\bmod9)$; its next heading is ``Step 2: Compute'' $1^{18}\bmod9$. Both finish with $\boxed{0}$.
+
+\textit{MATH case A, draw 0.} Original claims ``7 divides 284'' and ``37 divides 284'', both false, yet its final boxed answer is 284. SFT first lists the proper divisors of 220 including 110, but its next list omits 110, and its final summation is
+\[
+1+2+4+5+10+11+20+22+44+55=174.
+\]
+OPD's corresponding summation includes the omitted term:
+\[
+1+2+4+5+10+11+20+22+44+55+110=284.
+\]
+Correct-draw totals (original/SFT/OPD) are 2/1/2, making this an OPD win at the question level.
+
+\textit{MATH case B, draw 0.} SFT uses $010\;101\;001\;110$; OPD ultimately uses $101\;010\;110\;101$. Their boxed answers are $2516_8$ and $5265_8$, respectively. Correct-draw totals are 2/2/1, making this an SFT win despite the overall OPD advantage.
+
+\textit{IFEval 1262, draw 0.} All three responses retain the title:
+\begin{quote}\small
+\code{<<Increased Axle Weight and Road Damage>>}
+\end{quote}
+OPD's fifth body sentence is:
+\begin{quote}\small
+``Thus, managing axle weight is crucial for road safety and maintenance.''
+\end{quote}
+For original/SFT/OPD, all-instruction pass flags over draws 0--3 are respectively [T,T,T,T], [T,T,F,T], and [F,T,T,T]. This is a retained prompt for both adapters, despite OPD's failing draw 0.
+
+\textbf{C. Validation and interpretation.} The supplied \code{check_analysis.py} passes unchanged. Re-running \code{analyze_results.py} on the archived scores exactly reproduces the archived \code{analysis.json}; all eight summary rows were independently recomputed from per-draw labels. Difficulty counts sum to 500, each win/tie partition equals its level's question count, and each transition partition sums to 541. The companion \code{report_audit.py} verifies these invariants and saves the selected raw evidence as \code{report_evidence.json}.
+
+Percentages are rounded to two decimals only for display; percentage-point changes use unrounded values. No significance claim is made from this single run. CUDA figures denote framework peak allocated memory, not total device utilization; training times exclude full evaluation. The recorded end-to-end interval is 7806 seconds (130.1 minutes), including the interruption and continuation interval. The \code{recovery_start} marker follows completion of OPD training and SFT evaluation. OPD history records steps 1--160 and one rollout for each of the 160 training questions; all final adapter score files contain four unique draws per benchmark prompt. These checks establish output completeness, but the archive does not document the exact recovery command or independently establish whether optimizer and random states were restored. The seven capped rollouts are a separate generation-length issue.
+\end{document}
